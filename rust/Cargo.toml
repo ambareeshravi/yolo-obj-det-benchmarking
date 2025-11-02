@@ -1,0 +1,9 @@
+[package]
+name = "rust-obj-det"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ort = "2.0.0-rc.5"
+ndarray = "0.16"
+rand = "0.8.5"
