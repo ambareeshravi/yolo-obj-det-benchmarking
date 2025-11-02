@@ -37,7 +37,7 @@ struct Args {
 
 fn run_rust_benchmark(args: Args) -> ort::Result<()> {
     // 1. Initialize ONNX Runtime Environment
-    println!("Initializing ONNX Runtime...");
+    println!("\n\n==== Starting Rust ONNX YOLO obj-det Benchmark ====");
     
     // Note: It's good practice to set up the environment before creating sessions
     let init_builder = ort::init()
@@ -131,6 +131,7 @@ fn run_rust_benchmark(args: Args) -> ort::Result<()> {
     println!("Average time per inference: {:.2?} ms", avg_duration * 1000.0);
     println!("Median time per inference: {:.2?} ms", median_duration * 1000.0);
     println!("Throughput: {:.2} inferences/second", 1.0 / avg_duration);
+    println!("=====================================================\n\n");
 
     Ok(())
 }
@@ -144,7 +145,7 @@ fn main() {
     let args = Args::parse();
 
     match run_rust_benchmark(args) {
-        Ok(_) => println!("Benchmark execution finished successfully.\n------------------------------------\n\n"),
+        Ok(_) => println!("Benchmark execution finished successfully."),
         Err(e) => eprintln!("An error occurred during benchmark execution: {}", e),
     }
 }

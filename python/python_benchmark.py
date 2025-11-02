@@ -4,6 +4,7 @@ import numpy as np
 import onnxruntime as ort
 
 def run_python_benchmark(args):
+    print("==== Starting Python ONNX YOLO obj-det Benchmark ====")
     args.dtype = np.dtype(args.dtype)
     # 1. Load the ONNX model and create a session
     # We explicitly specify CPUExecutionProvider for a clear comparison
@@ -63,6 +64,7 @@ def run_python_benchmark(args):
     print(f"Average time per inference: {avg_inference_time_ms:.2f} ms")
     print(f"Median time per inference: {median_inference_time_ms:.2f} ms")
     print(f"Throughput: {throughput:.2f} inferences/second")
+    print("=====================================================\n\n")
     
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="YOLOv11 ONNX Runtime Python Benchmark")
