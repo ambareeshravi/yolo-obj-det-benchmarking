@@ -1,47 +1,79 @@
 use ort::{
     session::Session,
     session::builder::GraphOptimizationLevel, 
-    session::builder::SessionBuilder, 
     value::Value,
-    execution_providers::CPUExecutionProvider,  // Add this import
+    execution_providers::CPUExecutionProvider,
 };
 use ndarray::{Array, ArrayD, IxDyn};
 use rand::Rng;
-use std::{time::Instant, path::Path}; // Added back Instant
+use std::time::Instant;
+use clap::Parser;
 
 // --- Configuration ---
-const ONNX_MODEL_PATH: &str = "models/yolo11n.onnx";
-const BATCH_SIZE: usize = 1;
-const INPUT_SIZE: usize = 480;
-const NUM_WARMUP: usize = 10; 
-const NUM_RUNS: usize = 100;
+/// A simple ONNX Runtime benchmark tool using the ORT Rust bindings.
+#[derive(Parser, Debug)]
+#[command(author, version, about, long_about = None)]
+struct Args {
+    /// Path to the ONNX model file (e.g., models/yolo11n.onnx)
+    #[arg(long, default_value = "models/yolo11n.onnx")]
+    onnx_model_path: String,
 
-fn run_rust_benchmark() -> ort::Result<()> {
+    /// Batch size for inference
+    #[arg(long, default_value_t = 1)]
+    batch_size: usize,
+
+    /// Input size (assumes square input, e.g., 480 for 480x480)
+    #[arg(long, default_value_t = 480)]
+    input_size: usize,
+
+    /// Number of warm-up runs
+    #[arg(long, default_value_t = 10)]
+    num_warmup: usize,
+
+    /// Number of benchmark runs
+    #[arg(long, default_value_t = 100)]
+    num_runs: usize,
+}
+
+fn run_rust_benchmark(args: Args) -> ort::Result<()> {
     // 1. Initialize ONNX Runtime Environment
     println!("Initializing ONNX Runtime...");
     
+    // Note: It's good practice to set up the environment before creating sessions
     let init_builder = ort::init()
         .with_name("YoloV11_CPU_Benchmark")
         .with_execution_providers([
+            // Ensure we include the CPUExecutionProvider
             CPUExecutionProvider::default().build()
         ]);
     
+    // The environment is created globally when commit() is called.
     init_builder.commit()?;
 
     // 2. Create the Session and load model
-    println!("Loading ONNX model from: {}", ONNX_MODEL_PATH);
+    println!("Loading ONNX model from: {}", args.onnx_model_path);
     
+    // Using a block to ensure the Session is dropped correctly if an error occurs
     let mut session = Session::builder()?
+        // Optimization level 3 is often recommended for performance
         .with_optimization_level(GraphOptimizationLevel::Level3)?
+        // Set number of threads for intra-op parallelism
         .with_intra_threads(4)?
-        .commit_from_file(ONNX_MODEL_PATH)?;
+        .commit_from_file(&args.onnx_model_path)?;
 
     println!("Model loaded successfully!");
 
-    // 3. Prepare synthetic input data (f32, 1x3x480x480)
+    // 3. Prepare synthetic input data (f32, Bx3xHxW)
     println!("Creating synthetic input data...");
-    let input_shape = [BATCH_SIZE, 3, INPUT_SIZE, INPUT_SIZE];
+    let input_shape = [
+        args.batch_size, 
+        3, 
+        args.input_size, 
+        args.input_size
+    ];
     let mut rng = rand::thread_rng();
+    
+    // Create an ArrayD (Dynamic-dimension array) of f32, filled with random data
     let input_data: ArrayD<f32> = Array::from_shape_fn(
         IxDyn(&input_shape),
         |_| rng.r#gen::<f32>(),
@@ -55,6 +87,7 @@ fn run_rust_benchmark() -> ort::Result<()> {
     
     // 5. Perform a single test inference
     println!("Running test inference...");
+    // Use the model's expected input name, "images" in this case
     session.run(ort::inputs!["images" => &input_value])?;
     println!("Test inference successful!");
 
@@ -62,19 +95,19 @@ fn run_rust_benchmark() -> ort::Result<()> {
     println!("\n--- Starting Benchmark ---");
     
     // Warm-up runs
-    println!("Performing {} warm-up runs...", NUM_WARMUP);
-    for i in 0..NUM_WARMUP {
+    println!("Performing {} warm-up runs...", args.num_warmup);
+    for i in 0..args.num_warmup {
         session.run(ort::inputs!["images" => &input_value])?;
-        print!("\rWarm-up progress: {}/{}", i + 1, NUM_WARMUP);
+        print!("\rWarm-up progress: {}/{}", i + 1, args.num_warmup);
     }
     println!("\nWarm-up complete!");
 
     // Benchmark runs
-    println!("\nPerforming {} benchmark runs...", NUM_RUNS);
+    println!("\nPerforming {} benchmark runs...", args.num_runs);
     let mut total_duration = std::time::Duration::new(0, 0);
-    let mut durations = Vec::with_capacity(NUM_RUNS);
+    let mut durations = Vec::with_capacity(args.num_runs);
 
-    for i in 0..NUM_RUNS {
+    for i in 0..args.num_runs {
         let start = Instant::now();
         session.run(ort::inputs!["images" => &input_value])?;
         let duration = start.elapsed();
@@ -82,18 +115,19 @@ fn run_rust_benchmark() -> ort::Result<()> {
         total_duration += duration;
         durations.push(duration);
         
-        print!("\rBenchmark progress: {}/{}", i + 1, NUM_RUNS);
+        print!("\rBenchmark progress: {}/{}", i + 1, args.num_runs);
     }
     println!("\nRust ONNX Runtime (CPU) Benchmark complete!");
 
     // Calculate statistics
-    let avg_duration = total_duration.as_secs_f64() / NUM_RUNS as f64;
+    let avg_duration = total_duration.as_secs_f64() / args.num_runs as f64;
+    // Sort to find the median
     durations.sort();
-    let median_duration = durations[NUM_RUNS / 2].as_secs_f64();
+    let median_duration = durations[args.num_runs / 2].as_secs_f64();
     
     // Print results
     println!("\n--- Benchmark Results ---");
-    println!("Total time: {:.2?}", total_duration);
+    println!("Total time for {} runs: {:.2?}", args.num_runs, total_duration);
     println!("Average time per inference: {:.2?} ms", avg_duration * 1000.0);
     println!("Median time per inference: {:.2?} ms", median_duration * 1000.0);
     println!("Throughput: {:.2} inferences/second", 1.0 / avg_duration);
@@ -102,16 +136,15 @@ fn run_rust_benchmark() -> ort::Result<()> {
 }
 
 fn main() {
-    #[cfg(target_os = "macos")]
-    {
-        use std::panic;
-        panic::set_hook(Box::new(|_| {
-            // Custom panic handler
-        }));
-    }
+    // The previous custom macOS panic handler has been removed.
+    // This allows the default system handlers to manage C++ library teardown, 
+    // which should resolve the "mutex lock failed" exception.
 
-    match run_rust_benchmark() {
-        Ok(_) => println!("Benchmark initialization complete."),
-        Err(e) => eprintln!("An error occurred: {}", e),
+    // Call Args::parse() once. This function handles parsing from environment args by default.
+    let args = Args::parse();
+
+    match run_rust_benchmark(args) {
+        Ok(_) => println!("Benchmark execution finished successfully.\n------------------------------------\n\n"),
+        Err(e) => eprintln!("An error occurred during benchmark execution: {}", e),
     }
 }
